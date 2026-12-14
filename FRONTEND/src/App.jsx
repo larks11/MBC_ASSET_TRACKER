@@ -17,6 +17,7 @@ import ServiceRequests from "./pages/ServiceRequests.jsx";
 import ReportsLayout from "./pages/reports/ReportsLayout.jsx";
 import ReportView from "./pages/reports/ReportView.jsx";
 import Maintenance from "./pages/Maintenance.jsx";
+import SyncCenter from "./pages/SyncCenter.jsx";
 
 export default function App() {
   return (
@@ -35,6 +36,7 @@ export default function App() {
             {/* ADMIN ONLY */}
             <Route element={<AdminRoute />}>
               <Route path="admin" element={<AdminDashboard />} />
+              <Route path="sync" element={<SyncCenter />} />
             </Route>
 
             <Route path="assets" element={<Assets />} />

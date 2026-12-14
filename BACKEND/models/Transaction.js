@@ -30,6 +30,7 @@ const transactionSchema = new Schema(
     employeeSnapshot: { name: String, position: String, department: String },
     department: String,
     location: String,
+    company: String,
 
     documentType: String,   // e.g. RF, MR, Project Turnover
     documentNo: String,

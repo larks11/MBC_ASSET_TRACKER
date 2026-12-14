@@ -16,7 +16,14 @@ const populate = [
 
 const base = crud(Transaction, {
   searchFields: [
-    "transactionNo", "employeeSnapshot.name", "documentNo", "taskNo", "projectName", "request.rfNo",
+    "transactionNo",
+    "employeeSnapshot.name",
+    "documentNo",
+    "documentType",
+    "company",
+    "taskNo",
+    "projectName",
+    "request.rfNo",
   ],
   filterFields: ["type", "status", "employee"],
   populate,

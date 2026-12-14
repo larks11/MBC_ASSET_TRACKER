@@ -1,10 +1,15 @@
 export const ASSET_STATUS = ["Active", "Available", "Damaged", "For Repair", "Disposed"];
 export const ASSET_CATEGORIES = ["Non-Consumable", "Consumable"];
+export const COMPANIES = ["MAC", "CSC", "PMI", "BAD", "OMHAS", "OCS"];
+export const SYSTEM_TYPES = ["64-bit", "32-bit", "N/A"];
+export const ADDON_NAMES = ["RAM", "Motherboard", "Internal Storage - DC", "Internal Storage - LC", "Power Supply", "Video Card"];
 
 export const TXN_TYPES = ["CheckoutRequest", "Deploy", "Return", "TurnOver", "Disposal"];
 export const TXN_STATUS = ["Pending", "Completed", "Rejected"];
 
-export const REPAIR_STATUS = ["For Repair", "Repaired", "Damaged"]; // 06F3 legend
+// For Repair → For Release (gi-submit sa technician) → Repaired (gi-approve sa admin)
+export const REPAIR_STATUS = ["For Repair", "For Release", "Repaired", "Damaged"];
+export const COMPONENT_ACTIONS = ["Registered", "Installed", "Removed", "Damaged", "Transferred"];
 export const STOCK_MOVEMENTS = ["Added", "Request", "Pull-out", "Return"];
 
 export const LOG_TYPES = [

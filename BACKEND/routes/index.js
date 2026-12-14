@@ -14,6 +14,7 @@ import { summary } from "../controllers/dashboardController.js";
 import * as K from "../constants/index.js";
 import { DESKTOP_CHECKLIST, CCTV_CHECKLIST } from "../constants/checklists.js";
 import { TYPE_CODES } from "../utils/generateId.js";
+import componentRoutes from "./componentRoutes.js";
 
 const router = Router();
 
@@ -50,6 +51,7 @@ router.get("/meta", (req, res) =>
 router.use("/assets", assetRoutes);
 router.use("/transactions", transactionRoutes);
 router.use("/repairs", repairRoutes);
+router.use("/components", componentRoutes);
 router.use("/employees", employeeRoutes);
 router.use("/maintenance", maintenanceRoutes);
 router.use("/service-requests", serviceRequestRoutes);

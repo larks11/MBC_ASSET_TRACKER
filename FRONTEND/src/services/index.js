@@ -34,7 +34,27 @@ export const transactionApi = {
   reject: (id, reason) => api.post(`/transactions/${id}/reject`, { reason }),
 };
 
-export const repairApi = crudApi("/repairs");
+export const repairApi = {
+  ...crudApi("/repairs"),
+  submit: (id, body) => api.post(`/repairs/${id}/submit`, body),
+  approve: (id) => api.post(`/repairs/${id}/approve`),
+  sendBack: (id, reason) => api.post(`/repairs/${id}/return`, { reason }),
+  components: (id) => api.get(`/repairs/${id}/components`),
+};
+export const componentApi = {
+  list: (params, signal) => api.get("/components", { params, signal }),
+  create: (body) => api.post("/components", body),
+  update: (id, body) => api.put(`/components/${id}`, body),
+  remove: (id) => api.delete(`/components/${id}`),
+  installed: (deviceId) => api.get(`/components/device/${deviceId}`),
+  deviceLogs: (deviceId) => api.get(`/components/device/${deviceId}/logs`),
+  available: (params) => api.get("/components/available", { params }),
+  history: (id) => api.get(`/components/${id}/history`),
+  damage: (body) => api.post("/components/damage", body),
+  install: (body) => api.post("/components/install", body),
+  transfer: (body) => api.post("/components/transfer", body),
+  returnToStock: (body) => api.post("/components/return-to-stock", body),
+};
 
 export const maintenanceApi = {
   ...crudApi("/maintenance"),

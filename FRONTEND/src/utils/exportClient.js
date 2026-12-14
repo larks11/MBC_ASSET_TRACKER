@@ -4,7 +4,7 @@ const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
 const html = (v) => String(v ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export const cellText = (col, row) => (col.text ? col.text(row) : row[col.key]) ?? "";
-const dataColumns = (columns) => columns.filter((c) => c.key !== "actions");
+const dataColumns = (columns) => columns.filter((c) => c.key !== "actions" && c.key !== "pick");
 
 export function saveBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
@@ -34,6 +34,20 @@ export function downloadCSV(filename, columns, rows) {
     ...rows.map((r) => cols.map((c) => esc(cellText(c, r))).join(",")),
   ];
   saveBlob(new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" }), filename);
+}
+
+// Excel (.xls): mo-abli sa Excel. Kung mugawas ang warning sa format, i-click ang "Yes".
+export function downloadExcel(filename, columns, rows) {
+  const cols = dataColumns(columns);
+  const head = cols
+    .map((c) => `<th style="background:#003B25;color:#ffffff;border:1px solid #999">${html(c.header)}</th>`)
+    .join("");
+  const body = rows
+    .map((r) => `<tr>${cols.map((c) => `<td style="border:1px solid #ccc">${html(cellText(c, r))}</td>`).join("")}</tr>`)
+    .join("");
+  const doc = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="utf-8"></head><body><table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`;
+  const name = filename.replace(/\.\w+$/, "") + ".xls";
+  saveBlob(new Blob(["\ufeff" + doc], { type: "application/vnd.ms-excel;charset=utf-8" }), name);
 }
 
 // Generic nga print (para sa mga report nga walay opisyal nga template), naay MAC green nga design
@@ -80,7 +94,6 @@ export function printTable(title, columns, rows) {
     </table>
     <div class="foot"><span>MAC Builders Corp. · ICT Asset Monitoring System</span><span>${html(title)}</span></div>
     <script>
-      // Hulat nga ma-load ang logo, unya i-print
       window.onload = function () { setTimeout(function () { window.focus(); window.print(); }, 250); };
     <\/script>
   </body></html>`);

@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
@@ -6,10 +7,9 @@ import {
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 import usePendingCount from "../hooks/usePendingCount.js";
+import usePendingRepairs from "../hooks/usePendingRepairs.js";
 
-// Logo nga direkta sa dark-green sidebar (walay puti nga kahon).
-// Gisulayan sa pagkasunod-sunod: 1) puti-text nga version, 2) ang daan nga images.png.
-// box/img = normal nga gidak-on | boxCollapsed/imgCollapsed = kung collapsed ang sidebar (desktop)
+
 const LOGOS = [
   {
     src: "/logo-sidebar.png",
@@ -40,7 +40,7 @@ const NAV = [
     title: "Transactions",
     items: [
       { to: "/transactions/deploy", label: "Assign / Deploy", icon: Send },
-      { to: "/transactions/repair", label: "For Repair / Diagnose", icon: Wrench },
+      { to: "/transactions/repair", label: "For Repair / Diagnose", icon: Wrench, badge: "repairs" },
       { to: "/transactions/return", label: "Return / Turn Over", icon: Undo2 },
       { to: "/transactions/disposal", label: "For Disposal", icon: Trash2 },
     ],
@@ -62,7 +62,7 @@ const NAV = [
 // Makita ra sa admin
 const ADMIN_GROUP = {
   title: "Administration",
-  items: [{ to: "/admin", label: "Admin Dashboard", icon: ShieldCheck, badge: true }],
+  items: [{ to: "/admin", label: "Admin Dashboard", icon: ShieldCheck, badge: "accounts" }],
 };
 
 /**
@@ -74,6 +74,7 @@ export default function Sidebar({ open, onClose, collapsed = false }) {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
   const pending = usePendingCount(isAdmin);
+  const pendingRepairs = usePendingRepairs(isAdmin);
   const groups = isAdmin ? [...NAV, ADMIN_GROUP] : NAV;
 
   const [logoIdx, setLogoIdx] = useState(0);
@@ -153,7 +154,7 @@ export default function Sidebar({ open, onClose, collapsed = false }) {
               {i > 0 && <div className={`mx-3 mb-2 hidden border-t border-white/10 ${collapsed ? "lg:block" : ""}`} />}
 
               {group.items.map(({ to, label, icon: Icon, end, badge }) => {
-                const count = badge ? pending : 0;
+                const count = badge === "accounts" ? pending : badge === "repairs" ? pendingRepairs : 0;
                 return (
                   <NavLink
                     key={to}

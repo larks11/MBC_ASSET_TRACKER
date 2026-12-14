@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight, FileSpreadsheet,
-  Loader2, PackageMinus, PackagePlus, Pencil, Printer, Search, Trash2, X,
+  AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, CheckCircle2, ChevronLeft, ChevronRight,
+  Loader2, PackageMinus, PackagePlus, Pencil, Search, Trash2, X,
 } from "lucide-react";
 import { assetApi, employeeApi } from "../services/index.js";
-import { cellText, downloadCSV, printTable } from "../utils/exportClient.js";
+import { cellText } from "../utils/exportClient.js";
+import { COMPANIES } from "../utils/constants.js";
+import { useAuth } from "../context/AuthContext.jsx";
+import ExportButtons from "../components/ui/ExportButtons.jsx";
 
 const SUGGESTED_TYPES = ["Keyboard", "Mouse", "Cable", "Toner", "Ink", "Flash Drive", "Battery", "Headset", "Webcam", "Adapter"];
 const NEW_ITEM = "__new__";
@@ -15,6 +18,8 @@ const TABS = [
 ];
 
 const fmtNum = (n) => Number(n || 0).toLocaleString();
+const fmtMoney = (n) =>
+  n === undefined || n === null || n === "" ? "—" : "₱" + Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtDT = (d) =>
   d ? new Date(d).toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "—";
 const itemLabel = (a) => [a?.assetType, a?.brand, a?.model].filter(Boolean).join(" ");
@@ -68,7 +73,7 @@ function ModalShell({ title, icon: Icon, onClose, children, footer }) {
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <div className="absolute inset-0 animate-fade-in bg-[#003B25]/60 backdrop-blur-sm" onClick={onClose} />
       <div className="relative flex max-h-[92vh] w-full max-w-xl animate-scale-in flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
         <div className="flex items-center gap-3 bg-gradient-to-r from-[#003B25] to-[#006B3C] px-5 py-4">
@@ -104,9 +109,9 @@ const ErrorBox = ({ text }) =>
   ) : null;
 
 /* ------------------------------------------------------------------ */
-/* Table: search, entries per page, sort, CSV, Print, pagination       */
+/* Table: search, entries per page, sort, CSV / Excel / Print          */
 /* ------------------------------------------------------------------ */
-function ListTable({ title, rows, columns, loading, error, empty, defaultSort, onError }) {
+function ListTable({ title, rows, columns, loading, error, empty, defaultSort }) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(10);
   const [page, setPage] = useState(1);
@@ -138,18 +143,7 @@ function ListTable({ title, rows, columns, loading, error, empty, defaultSort, o
   const slice = sorted.slice((cur - 1) * limit, cur * limit);
   const from = sorted.length ? (cur - 1) * limit + 1 : 0;
   const to = Math.min(cur * limit, sorted.length);
-
   const toggleSort = (key) => setSort((s) => (s.key === key ? { key, dir: s.dir === "asc" ? "desc" : "asc" } : { key, dir: "asc" }));
-
-  const iconBtn = "inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 text-slate-600 transition hover:bg-[#DDF8E9] hover:text-[#006B3C]";
-
-  const doPrint = () => {
-    try {
-      printTable(title, columns, sorted);
-    } catch (e) {
-      onError?.(e.message);
-    }
-  };
 
   return (
     <div>
@@ -160,14 +154,7 @@ function ListTable({ title, rows, columns, loading, error, empty, defaultSort, o
             {[10, 25, 50, 100].map((n) => <option key={n}>{n}</option>)}
           </select>
           <span>entries</span>
-          <div className="ml-2 flex gap-1.5">
-            <button className={iconBtn} title="Download CSV (opens in Excel)" aria-label="Download CSV" onClick={() => downloadCSV(`${title.replace(/\s+/g, "-")}.csv`, columns, sorted)}>
-              <FileSpreadsheet size={17} />
-            </button>
-            <button className={iconBtn} title="Print" aria-label="Print" onClick={doPrint}>
-              <Printer size={17} />
-            </button>
-          </div>
+          <div className="ml-2"><ExportButtons title={title} columns={columns} getRows={() => sorted} /></div>
         </div>
         <div className="relative sm:w-72">
           <Search size={17} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -184,9 +171,7 @@ function ListTable({ title, rows, columns, loading, error, empty, defaultSort, o
                 const SortIcon = !active ? ArrowUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
                 return (
                   <th key={c.key} className={`px-4 py-3 text-xs font-semibold uppercase tracking-wide text-slate-500 ${c.align === "right" ? "text-right" : "text-left"}`}>
-                    {c.sortable === false || c.key === "actions" ? (
-                      c.header
-                    ) : (
+                    {c.key === "actions" ? c.header : (
                       <button onClick={() => toggleSort(c.key)} className="inline-flex items-center gap-1.5 hover:text-[#006B3C]">
                         {c.header} <SortIcon size={13} className={active ? "text-[#00A651]" : "text-slate-300"} />
                       </button>
@@ -235,16 +220,18 @@ function ListTable({ title, rows, columns, loading, error, empty, defaultSort, o
 }
 
 /* ------------------------------------------------------------------ */
-/* Add item to stock                                                   */
+/* Consumable Item (Add item to stock)                                 */
 /* ------------------------------------------------------------------ */
-const EMPTY_NEW = { assetType: "", brand: "", model: "", unit: "pcs", reorderLevel: "0", location: "" };
+const EMPTY_NEW = { company: "MAC", assetType: "", brand: "", model: "", unit: "pcs", reorderLevel: "0", location: "" };
 
 function AddStockModal({ items, types, onClose, onDone }) {
   const [itemId, setItemId] = useState(items.length ? "" : NEW_ITEM);
   const [nf, setNf] = useState(EMPTY_NEW);
   const [qty, setQty] = useState("1");
-  const [refNo, setRefNo] = useState("");
-  const [remarks, setRemarks] = useState("");
+  const [supplier, setSupplier] = useState("");
+  const [totalAmount, setTotalAmount] = useState("");
+  const [invoiceNo, setInvoiceNo] = useState("");
+  const [requisitionNo, setRequisitionNo] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [nextId, setNextId] = useState("");
@@ -272,6 +259,7 @@ function AddStockModal({ items, types, onClose, onDone }) {
       if (!Number.isInteger(re) || re < 0) return setError("Reorder level must be a whole number, 0 or higher.");
     }
     if (!Number.isInteger(n) || n <= 0) return setError("Quantity must be a whole number greater than 0.");
+    if (totalAmount !== "" && !(Number(totalAmount) >= 0)) return setError("Total amount must be 0 or higher.");
 
     setSaving(true);
     let target = selected;
@@ -279,6 +267,7 @@ function AddStockModal({ items, types, onClose, onDone }) {
       if (isNew) {
         target = await assetApi.create({
           category: "Consumable",
+          company: nf.company,
           assetType: nf.assetType.trim(),
           brand: nf.brand.trim() || null,
           model: nf.model.trim() || null,
@@ -288,12 +277,15 @@ function AddStockModal({ items, types, onClose, onDone }) {
           quantity: 0,
         });
       }
-      const res = await assetApi.adjustStock(target._id, { movement: "Added", qty: n, refNo: refNo.trim(), remarks: remarks.trim() });
+      const res = await assetApi.adjustStock(target._id, {
+        movement: "Added", qty: n,
+        supplier: supplier.trim(), totalAmount: totalAmount === "" ? undefined : Number(totalAmount),
+        invoiceNo: invoiceNo.trim(), requisitionNo: requisitionNo.trim(),
+      });
       onDone(`${target.assetId}: added ${n}. Balance is now ${res.asset?.quantity ?? "updated"}.`);
     } catch (e) {
-      if (isNew && target?._id) {
-        setError(`${target.assetId} was created, but adding the stock failed: ${e.message}`);
-      } else setError(e.message);
+      if (isNew && target?._id) setError(`${target.assetId} was created, but adding the stock failed: ${e.message}`);
+      else setError(e.message);
     } finally {
       setSaving(false);
     }
@@ -302,13 +294,13 @@ function AddStockModal({ items, types, onClose, onDone }) {
   return (
     <ModalShell
       icon={PackagePlus}
-      title="Add item to stock"
+      title="Consumable Item"
       onClose={onClose}
       footer={
         <>
           <button className={btnSecondary} onClick={onClose} disabled={saving}>Cancel</button>
           <button className={btnPrimary} onClick={submit} disabled={saving}>
-            {saving ? <Loader2 size={16} className="animate-spin" /> : <PackagePlus size={16} />} {saving ? "Saving..." : "Add to stock"}
+            {saving ? <Loader2 size={16} className="animate-spin" /> : <PackagePlus size={16} />} {saving ? "Saving..." : "Add"}
           </button>
         </>
       }
@@ -318,7 +310,7 @@ function AddStockModal({ items, types, onClose, onDone }) {
       <div className="grid gap-4 sm:grid-cols-2">
         <F label="Item" required className="sm:col-span-2">
           <select className={inputCls} value={itemId} onChange={(e) => setItemId(e.target.value)}>
-            <option value="">Select item...</option>
+            <option value="">Please Select ...</option>
             {items.map((i) => (
               <option key={i._id} value={i._id}>{i.assetId} · {itemLabel(i)} (on hand: {i.quantity} {i.unit || "pcs"})</option>
             ))}
@@ -328,6 +320,11 @@ function AddStockModal({ items, types, onClose, onDone }) {
 
         {isNew && (
           <>
+            <F label="Company">
+              <select className={inputCls} value={nf.company} onChange={setN("company")}>
+                {COMPANIES.map((c) => <option key={c}>{c}</option>)}
+              </select>
+            </F>
             <F label="Item type" required><input className={inputCls} list="consumable-types" placeholder="e.g. Keyboard, Toner" value={nf.assetType} onChange={setN("assetType")} /></F>
             <F label="Asset ID"><input className={`${inputCls} bg-slate-50`} value={nextId || "Auto-generated"} disabled readOnly /></F>
             <F label="Brand"><input className={inputCls} value={nf.brand} onChange={setN("brand")} /></F>
@@ -338,9 +335,11 @@ function AddStockModal({ items, types, onClose, onDone }) {
           </>
         )}
 
-        <F label="Quantity to add" required><input type="number" min="1" step="1" className={inputCls} value={qty} onChange={(e) => setQty(e.target.value)} /></F>
-        <F label="Reference no. (RF / RR)"><input className={inputCls} value={refNo} onChange={(e) => setRefNo(e.target.value)} /></F>
-        <F label="Remarks" className="sm:col-span-2"><textarea rows={2} className={inputCls} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></F>
+        <F label="Quantity" required><input type="number" min="1" step="1" className={inputCls} value={qty} onChange={(e) => setQty(e.target.value)} /></F>
+        <F label="Supplier"><input className={inputCls} value={supplier} onChange={(e) => setSupplier(e.target.value)} /></F>
+        <F label="Total Amount"><input type="number" min="0" step="0.01" className={inputCls} value={totalAmount} onChange={(e) => setTotalAmount(e.target.value)} /></F>
+        <F label="Invoice #"><input className={inputCls} value={invoiceNo} onChange={(e) => setInvoiceNo(e.target.value)} /></F>
+        <F label="Requisition Form #" className="sm:col-span-2"><input className={inputCls} value={requisitionNo} onChange={(e) => setRequisitionNo(e.target.value)} /></F>
       </div>
 
       {selected && (
@@ -356,15 +355,14 @@ function AddStockModal({ items, types, onClose, onDone }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* Request item for pull out                                           */
+/* Consumable Requests (Request item for pull out)                     */
 /* ------------------------------------------------------------------ */
-function PullOutModal({ items, employeeNames, onClose, onDone }) {
+function PullOutModal({ items, employeeNames, defaultName, onClose, onDone }) {
   const [itemId, setItemId] = useState("");
   const [qty, setQty] = useState("1");
   const [mode, setMode] = useState("Pull-out");
-  const [requestedBy, setRequestedBy] = useState("");
-  const [refNo, setRefNo] = useState("");
-  const [remarks, setRemarks] = useState("");
+  const [requestedBy, setRequestedBy] = useState(defaultName || "");
+  const [purpose, setPurpose] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -375,15 +373,16 @@ function PullOutModal({ items, employeeNames, onClose, onDone }) {
 
   const submit = async () => {
     setError("");
-    if (!selected) return setError("Select the item.");
+    if (!selected) return setError("Select the requested item.");
     if (!Number.isInteger(n) || n <= 0) return setError("Quantity must be a whole number greater than 0.");
     if (mode === "Pull-out" && n > onHand) return setError(`Only ${onHand} ${selected.unit || "pcs"} on hand.`);
     if (!requestedBy.trim()) return setError("Requested by is required.");
+    if (!purpose.trim()) return setError("Purpose is required.");
 
     setSaving(true);
     try {
       const res = await assetApi.adjustStock(selected._id, {
-        movement: mode, qty: n, refNo: refNo.trim(), requestedBy: requestedBy.trim(), remarks: remarks.trim(),
+        movement: mode, qty: n, requestedBy: requestedBy.trim(), purpose: purpose.trim(),
       });
       onDone(
         mode === "Pull-out"
@@ -400,13 +399,13 @@ function PullOutModal({ items, employeeNames, onClose, onDone }) {
   return (
     <ModalShell
       icon={PackageMinus}
-      title="Request item for pull out"
+      title="Consumable Requests"
       onClose={onClose}
       footer={
         <>
           <button className={btnSecondary} onClick={onClose} disabled={saving}>Cancel</button>
           <button className={btnPrimary} onClick={submit} disabled={saving}>
-            {saving ? <Loader2 size={16} className="animate-spin" /> : <PackageMinus size={16} />} {saving ? "Saving..." : "Submit request"}
+            {saving ? <Loader2 size={16} className="animate-spin" /> : <PackageMinus size={16} />} {saving ? "Saving..." : "Add"}
           </button>
         </>
       }
@@ -414,9 +413,9 @@ function PullOutModal({ items, employeeNames, onClose, onDone }) {
       <ErrorBox text={error} />
       <datalist id="employee-names">{employeeNames.map((x) => <option key={x} value={x} />)}</datalist>
       <div className="grid gap-4 sm:grid-cols-2">
-        <F label="Item" required className="sm:col-span-2">
+        <F label="Requested Item" required className="sm:col-span-2">
           <select className={inputCls} value={itemId} onChange={(e) => setItemId(e.target.value)}>
-            <option value="">Select item...</option>
+            <option value="">Please Select ...</option>
             {items.map((i) => (
               <option key={i._id} value={i._id}>{i.assetId} · {itemLabel(i)} (available: {i.quantity} {i.unit || "pcs"})</option>
             ))}
@@ -429,9 +428,8 @@ function PullOutModal({ items, employeeNames, onClose, onDone }) {
             <option value="Request">Log request only (do not deduct)</option>
           </select>
         </F>
-        <F label="Requested by" required><input className={inputCls} list="employee-names" value={requestedBy} onChange={(e) => setRequestedBy(e.target.value)} /></F>
-        <F label="Reference no. (RF / MR)"><input className={inputCls} value={refNo} onChange={(e) => setRefNo(e.target.value)} /></F>
-        <F label="Remarks" className="sm:col-span-2"><textarea rows={2} className={inputCls} value={remarks} onChange={(e) => setRemarks(e.target.value)} /></F>
+        <F label="Requested by" required className="sm:col-span-2"><input className={inputCls} list="employee-names" value={requestedBy} onChange={(e) => setRequestedBy(e.target.value)} /></F>
+        <F label="Purpose" required className="sm:col-span-2"><textarea rows={3} className={inputCls} value={purpose} onChange={(e) => setPurpose(e.target.value)} /></F>
       </div>
 
       {selected && (
@@ -449,12 +447,13 @@ function PullOutModal({ items, employeeNames, onClose, onDone }) {
 /* ------------------------------------------------------------------ */
 function EditItemModal({ row, onClose, onSaved }) {
   const [form, setForm] = useState({
-    brand: row.brand || "", model: row.model || "", unit: row.unit || "pcs",
+    company: row.company || "MAC", brand: row.brand || "", model: row.model || "", unit: row.unit || "pcs",
     location: row.location || "", reorderLevel: String(row.reorderLevel ?? 0),
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+  const companies = COMPANIES.includes(form.company) ? COMPANIES : [form.company, ...COMPANIES];
 
   const save = async () => {
     setError("");
@@ -464,8 +463,8 @@ function EditItemModal({ row, onClose, onSaved }) {
     setSaving(true);
     try {
       await assetApi.update(row._id, {
-        brand: form.brand.trim() || null, model: form.model.trim() || null, unit: form.unit.trim(),
-        location: form.location.trim() || null, reorderLevel: re,
+        company: form.company, brand: form.brand.trim() || null, model: form.model.trim() || null,
+        unit: form.unit.trim(), location: form.location.trim() || null, reorderLevel: re,
       });
       onSaved(`${row.assetId} updated.`);
     } catch (e) {
@@ -508,6 +507,11 @@ function EditItemModal({ row, onClose, onSaved }) {
         <b>Add item to stock</b> or <b>Request item for pull out</b>.
       </p>
       <div className="grid gap-4 sm:grid-cols-2">
+        <F label="Company" className="sm:col-span-2">
+          <select className={inputCls} value={form.company} onChange={set("company")}>
+            {companies.map((c) => <option key={c}>{c}</option>)}
+          </select>
+        </F>
         <F label="Brand"><input className={inputCls} value={form.brand} onChange={set("brand")} /></F>
         <F label="Model"><input className={inputCls} value={form.model} onChange={set("model")} /></F>
         <F label="Unit" required><input className={inputCls} value={form.unit} onChange={set("unit")} /></F>
@@ -522,6 +526,7 @@ function EditItemModal({ row, onClose, onSaved }) {
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 export default function Consumables() {
+  const { user } = useAuth();
   const [tab, setTab] = useState("stocks");
   const [assetType, setAssetType] = useState("");
   const [items, setItems] = useState([]);
@@ -535,7 +540,6 @@ export default function Consumables() {
   const [pullOpen, setPullOpen] = useState(false);
   const [editRow, setEditRow] = useState(null);
 
-  // Load consumable items, dayon ang stock logs sa matag usa
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -598,8 +602,7 @@ export default function Consumables() {
     render: (r) => <span className={`font-semibold ${plus ? "text-[#006B3C]" : "text-slate-800"}`}>{plus ? "+" : ""}{fmtNum(r.qty)}</span>,
   });
   const balance = { key: "balanceAfter", header: "Balance", align: "right", text: (r) => r.balanceAfter, sortVal: (r) => Number(r.balanceAfter) || 0, render: (r) => fmtNum(r.balanceAfter) };
-  const ref = { key: "refNo", header: "Reference", render: (r) => r.refNo || "—", text: (r) => r.refNo || "" };
-  const remarks = { key: "remarks", header: "Remarks", render: (r) => r.remarks || "—", text: (r) => r.remarks || "" };
+  const plain = (key, header) => ({ key, header, render: (r) => r[key] || "—", text: (r) => r[key] || "" });
 
   const stockColumns = [
     { key: "company", header: "Company", render: (r) => r.company || "—", text: (r) => r.company || "" },
@@ -634,24 +637,27 @@ export default function Consumables() {
       key: "movement", header: "Type", text: (r) => (r.movement === "Return" ? "Returned" : "Added"),
       render: (r) => <Pill tone={r.movement === "Return" ? "info" : "ok"}>{r.movement === "Return" ? "Returned" : "Added"}</Pill>,
     },
-    balance, ref, remarks,
+    plain("supplier", "Supplier"),
+    { key: "totalAmount", header: "Total Amount", align: "right", text: (r) => fmtMoney(r.totalAmount), sortVal: (r) => Number(r.totalAmount) || 0, render: (r) => fmtMoney(r.totalAmount) },
+    plain("invoiceNo", "Invoice #"),
+    plain("requisitionNo", "Requisition Form #"),
+    balance,
   ];
 
   const requestColumns = [
     when("Date Requested"), logCompany, logItem, qtyCol(false), logUnit,
-    { key: "requestedBy", header: "Requested By", render: (r) => r.requestedBy || "—", text: (r) => r.requestedBy || "" },
-    ref,
+    plain("requestedBy", "Requested By"),
+    plain("purpose", "Purpose"),
     {
       key: "movement", header: "Status", text: (r) => (r.movement === "Pull-out" ? "Pulled out" : "Requested"),
       render: (r) => (r.movement === "Pull-out" ? <Pill tone="low">Pulled out</Pill> : <Pill tone="muted">Requested</Pill>),
     },
-    balance, remarks,
+    balance,
   ];
 
   return (
     <div>
       <section className="overflow-hidden rounded-[var(--radius-card)] border border-line bg-white shadow-[var(--shadow-card)]">
-        {/* Title + actions */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-4">
           <h1 className="text-lg font-bold uppercase tracking-wide text-[#006B3C]">Consumable Assets</h1>
           <div className="flex flex-wrap items-center gap-2">
@@ -664,14 +670,10 @@ export default function Consumables() {
           </div>
         </div>
 
-        {/* Tabs */}
         <div role="tablist" className="flex gap-1 overflow-x-auto border-b border-line bg-[#F8FAFC] px-4">
           {TABS.map((t) => (
             <button
-              key={t.id}
-              role="tab"
-              aria-selected={tab === t.id}
-              onClick={() => setTab(t.id)}
+              key={t.id} role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)}
               className={`-mb-px whitespace-nowrap border-b-2 px-4 py-3 text-sm font-semibold transition-colors ${
                 tab === t.id ? "border-[#00A651] bg-white text-[#006B3C]" : "border-transparent text-slate-500 hover:text-[#003B25]"
               }`}
@@ -691,34 +693,25 @@ export default function Consumables() {
           )}
 
           {tab === "stocks" && (
-            <ListTable
-              key="stocks" title="Consumable available stocks" rows={stockRows} columns={stockColumns}
+            <ListTable key="stocks" title="Consumable available stocks" rows={stockRows} columns={stockColumns}
               loading={loading} error={error} defaultSort={{ key: "assetType", dir: "asc" }}
-              empty="No consumable items yet. Click “Add item to stock” to register the first one."
-              onError={(m) => setNotice({ type: "error", text: m })}
-            />
+              empty="No consumable items yet. Click “Add item to stock” to register the first one." />
           )}
           {tab === "added" && (
-            <ListTable
-              key="added" title="Consumable added items" rows={addedRows} columns={addedColumns}
+            <ListTable key="added" title="Consumable added items" rows={addedRows} columns={addedColumns}
               loading={loading} error={error} defaultSort={{ key: "date", dir: "desc" }}
-              empty="No items have been added to stock yet."
-              onError={(m) => setNotice({ type: "error", text: m })}
-            />
+              empty="No items have been added to stock yet." />
           )}
           {tab === "requests" && (
-            <ListTable
-              key="requests" title="Consumable pull-out requests" rows={requestRows} columns={requestColumns}
+            <ListTable key="requests" title="Consumable pull-out requests" rows={requestRows} columns={requestColumns}
               loading={loading} error={error} defaultSort={{ key: "date", dir: "desc" }}
-              empty="No pull-out requests yet."
-              onError={(m) => setNotice({ type: "error", text: m })}
-            />
+              empty="No pull-out requests yet." />
           )}
         </div>
       </section>
 
       {addOpen && <AddStockModal items={items} types={suggested} onClose={() => setAddOpen(false)} onDone={done} />}
-      {pullOpen && <PullOutModal items={items} employeeNames={employeeNames} onClose={() => setPullOpen(false)} onDone={done} />}
+      {pullOpen && <PullOutModal items={items} employeeNames={employeeNames} defaultName={user?.name} onClose={() => setPullOpen(false)} onDone={done} />}
       {editRow && <EditItemModal row={editRow} onClose={() => setEditRow(null)} onSaved={done} />}
     </div>
   );
