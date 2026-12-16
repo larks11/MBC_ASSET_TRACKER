@@ -47,6 +47,13 @@ const blank = (v) => (v === undefined || v === null ? "" : v);
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== "" && v != null));
 const badYear = (d) => !!d && Number(String(d).slice(0, 4)) < 1900;
 
+// Item amount: whole numbers ra (walay decimal)
+const blockNonInt = (e) => {
+  if ([".", ",", "e", "E", "+", "-"].includes(e.key)) e.preventDefault();
+};
+const AMOUNT_PROPS = { type: "number", min: "0", step: "1", inputMode: "numeric", onKeyDown: blockNonInt };
+const toAmount = (v) => Math.round(Number(v));
+
 function toForm(a) {
   const f = { ...EMPTY, specs: { ...EMPTY_SPECS } };
   Object.keys(EMPTY).forEach((k) => {
@@ -54,6 +61,7 @@ function toForm(a) {
     f[k] = blank(a[k]);
   });
   ["datePurchased", "invoiceDate", "warrantyDate", "receivedDate"].forEach((k) => (f[k] = dateInput(a[k])));
+  if (f.amount !== "") f.amount = String(Math.round(Number(f.amount)));
   Object.keys(EMPTY_SPECS).forEach((k) => (f.specs[k] = blank(a.specs?.[k])));
   return f;
 }
@@ -62,7 +70,7 @@ function toPayload(f) {
   const out = { category: "Non-Consumable" };
   Object.entries(f).forEach(([k, v]) => {
     if (k === "specs") out.specs = Object.fromEntries(Object.entries(v).map(([sk, sv]) => [sk, sv === "" ? null : sv]));
-    else if (k === "amount") out.amount = v === "" ? null : Number(v);
+    else if (k === "amount") out.amount = v === "" ? null : toAmount(v);
     else out[k] = v === "" ? null : v;
   });
   out.assetType = f.assetType;
@@ -158,7 +166,7 @@ async function savePartRows(target, parts, common) {
           await componentApi.create({
             ...common,
             ...clean(fields),
-            amount: Number(row.amount),
+            amount: toAmount(row.amount),
             assetType: typeFor(section, target.deviceType),
             ...(target.id ? { parentAsset: target.id } : { company: target.company }),
           });
@@ -215,7 +223,7 @@ function PartsEditor({ parts, setParts }) {
               <Field label="Brand" required value={r.brand} onChange={setRow(i, "brand")} />
               <Field label="Model" required value={r.model} onChange={setRow(i, "model")} />
               <Field label="S/N" required={qtyOf(r) <= 1} value={r.serialNo} onChange={setRow(i, "serialNo")} />
-              <Field label={qtyOf(r) > 1 ? "Item amount (each)" : "Item amount"} required type="number" min="0" step="0.01" value={r.amount} onChange={setRow(i, "amount")} />
+              <Field label={qtyOf(r) > 1 ? "Item amount (each)" : "Item amount"} required {...AMOUNT_PROPS} value={r.amount} onChange={setRow(i, "amount")} />
               <Field label="Description" value={r.description} onChange={setRow(i, "description")} />
             </div>
             {qtyOf(r) > 1 && (
@@ -376,7 +384,9 @@ function AddOnHistoryModal({ item, onClose }) {
 function AddOnEditModal({ item, onClose, onSaved }) {
   const [f, setF] = useState({
     capacity: item.capacity || "", brand: item.brand || "", model: item.model || "", serialNo: item.serialNo || "",
-    description: item.description || "", amount: item.amount ?? "", remarks: item.remarks || "",
+    description: item.description || "",
+    amount: item.amount == null || item.amount === "" ? "" : String(Math.round(Number(item.amount))),
+    remarks: item.remarks || "",
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -387,7 +397,7 @@ function AddOnEditModal({ item, onClose, onSaved }) {
     setSaving(true);
     setError("");
     try {
-      await componentApi.update(item._id, { ...f, amount: f.amount === "" ? "" : Number(f.amount) });
+      await componentApi.update(item._id, { ...f, amount: f.amount === "" ? "" : toAmount(f.amount) });
       onSaved(`${item.addOnId} updated.`);
     } catch (e) {
       setError(e.message);
@@ -431,7 +441,7 @@ function AddOnEditModal({ item, onClose, onSaved }) {
         <Field label="Brand" value={f.brand} onChange={set("brand")} />
         <Field label="Model" value={f.model} onChange={set("model")} />
         <Field label="S/N" value={f.serialNo} onChange={set("serialNo")} />
-        <Field label="Item amount" type="number" min="0" step="0.01" value={f.amount} onChange={set("amount")} />
+        <Field label="Item amount" {...AMOUNT_PROPS} value={f.amount} onChange={set("amount")} />
         <Field label="Description" value={f.description} onChange={set("description")} />
         <Field label="Remarks" as="textarea" rows={2} className="sm:col-span-2" value={f.remarks} onChange={set("remarks")} />
       </div>
@@ -822,7 +832,7 @@ export default function Assets() {
           <Field label="Receiving no." value={form.rrNo} onChange={set("rrNo")} />
           <Field label="Supplier" required={star} value={form.supplier} onChange={set("supplier")} />
           <Field label="Purchase no." required={star} value={form.poNo} onChange={set("poNo")} />
-          <Field label="Item amount" required={star} type="number" min="0" step="0.01" value={form.amount} onChange={set("amount")} />
+          <Field label="Item amount" required={star} {...AMOUNT_PROPS} value={form.amount} onChange={set("amount")} />
           <Field label="RF no." required={star} value={form.rfNo} onChange={set("rfNo")} />
           <Field label="Invoice date" type="date" value={form.invoiceDate} onChange={set("invoiceDate")} />
           <Field label="Invoice no." required={star} value={form.invoiceNo} onChange={set("invoiceNo")} />
