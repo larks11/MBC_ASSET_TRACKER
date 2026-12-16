@@ -3,11 +3,12 @@ import { useEffect, useState } from "react";
 import { NavLink } from "react-router-dom";
 import {
   LayoutDashboard, Laptop, Boxes, Send, Wrench, Undo2, Trash2,
-  ClipboardCheck, FileBarChart, Users, Headset, X, Building2, ShieldCheck,
+  ClipboardCheck, FileBarChart, Users, Headset, X, Building2, ShieldCheck, RefreshCw,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext.jsx";
 import usePendingCount from "../hooks/usePendingCount.js";
 import usePendingRepairs from "../hooks/usePendingRepairs.js";
+import SyncBadge from "./SyncBadge.jsx";
 
 
 const LOGOS = [
@@ -64,6 +65,8 @@ const ADMIN_GROUP = {
   title: "Administration",
   items: [{ to: "/admin", label: "Admin Dashboard", icon: ShieldCheck, badge: "accounts" }],
 };
+// Super Admin lang
+const SYNC_ITEM = { to: "/sync", label: "Sync & Backup", icon: RefreshCw };
 
 /**
  * open      → mobile drawer
@@ -75,7 +78,9 @@ export default function Sidebar({ open, onClose, collapsed = false }) {
   const isAdmin = user?.role === "admin";
   const pending = usePendingCount(isAdmin);
   const pendingRepairs = usePendingRepairs(isAdmin);
-  const groups = isAdmin ? [...NAV, ADMIN_GROUP] : NAV;
+  const isSuper = isAdmin && user?.isSuperAdmin === true;
+  const adminGroup = isSuper ? { ...ADMIN_GROUP, items: [...ADMIN_GROUP.items, SYNC_ITEM] } : ADMIN_GROUP;
+  const groups = isAdmin ? [...NAV, adminGroup] : NAV;
 
   const [logoIdx, setLogoIdx] = useState(0);
   const logo = LOGOS[logoIdx];
@@ -197,6 +202,11 @@ export default function Sidebar({ open, onClose, collapsed = false }) {
 
         {/* Footer */}
         <div className="border-t border-white/10 p-3">
+          {isSuper && !collapsed && (
+            <div className="mb-2 rounded-xl bg-white/5 text-white/80">
+              <SyncBadge />
+            </div>
+          )}
           <div className={`flex items-center gap-3 rounded-xl bg-white/5 p-3 ${collapsed ? "lg:justify-center lg:p-2.5" : ""}`}>
             <Building2 size={20} className="shrink-0 text-brand-300" />
             <div className={`min-w-0 ${hide}`}>

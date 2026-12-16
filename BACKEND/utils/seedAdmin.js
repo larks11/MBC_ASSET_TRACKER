@@ -2,7 +2,7 @@ import User from "../models/User.js";
 
 const DEFAULT_ADMIN = {
   username: "admin",
-  name: "System Administrator",
+  name: "RESMAR CORDERO",
   email: "admin@macbuilders.local",
 };
 
@@ -19,13 +19,28 @@ export default async function seedAdmin() {
   const exists = await User.findOne({
     $or: [{ username: DEFAULT_ADMIN.username }, { email: DEFAULT_ADMIN.email }],
   });
-  if (exists) return; // Ayaw i-overwrite, kay basin giusab na sa admin ang iyang password
+
+  if (exists) {
+    // Siguroha nga naay usa ka Super Admin. Kung wala pa, i-promote ang default admin.
+    const hasSuper = await User.exists({ role: "admin", isSuperAdmin: true, status: "approved" });
+    if (!hasSuper) {
+      exists.role = "admin";
+      exists.status = "approved";
+      exists.isSuperAdmin = true;
+      // Ilisi ra ang daang default nga ngalan; dili i-overwrite kung giusab na nimo
+      if (exists.name === "System Administrator") exists.name = DEFAULT_ADMIN.name;
+      await exists.save();
+      console.log(`Super Admin set: ${exists.name} (username: ${exists.username})`);
+    }
+    return; // Dili i-overwrite ang password
+  }
 
   await User.create({
     ...DEFAULT_ADMIN,
     password: process.env.DEFAULT_ADMIN_PASSWORD || "adminMBC1234", // ma-hash sa bcrypt sa User model
     role: "admin",
+    isSuperAdmin: true,
     status: "approved",
   });
-  console.log("Default admin account created (username: admin)");
+  console.log("Default Super Admin account created (username: admin)");
 }

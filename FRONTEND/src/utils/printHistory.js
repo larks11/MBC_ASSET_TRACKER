@@ -20,18 +20,64 @@ export const SPEC_LABELS = {
   programsInstalled: "Programs installed",
 };
 
+const idOf = (x) => String(x?._id ?? x ?? "");
+
+const componentName = (c = {}) => {
+  const label = [c.assetType, c.capacity].filter(Boolean).join(" ") || "Component";
+  const id = c.addOnId ? ` (${c.addOnId})` : "";
+  const detail = [c.brand, c.model].filter(Boolean).join(" ");
+  return `${label}${id}${detail ? " - " + detail : ""}`;
+};
+
+// Isulti kung unsay nahitabo sa usa ka component (RAM, Storage, ...) gikan sa panan-aw sa device
+export function describeComponentLog(log, deviceId) {
+  const name = componentName(log.component);
+  const toHere = idOf(log.toAsset) === String(deviceId);
+  const fromHere = idOf(log.fromAsset) === String(deviceId);
+  let text;
+  switch (log.action) {
+    case "Registered":
+      text = `Component registered: ${name}`;
+      break;
+    case "Installed":
+      text = `Component installed: ${name}`;
+      break;
+    case "Removed":
+      text = `Component removed: ${name}`;
+      break;
+    case "Damaged":
+      text = `Component damaged: ${name}`;
+      break;
+    case "Transferred":
+      text =
+        toHere && !fromHere
+          ? `Component transferred in: ${name}${log.fromAsset?.assetId ? ` (from ${log.fromAsset.assetId})` : ""}`
+          : `Component transferred out: ${name}${log.toAsset?.assetId ? ` (to ${log.toAsset.assetId})` : ""}`;
+      break;
+    default:
+      text = `Component ${String(log.action || "").toLowerCase()}: ${name}`;
+  }
+  return [text, log.note, log.by && `By: ${log.by}`].filter(Boolean).join(" | ");
+}
+
 // Usa ka listahan sa tanang kasaysayan sa asset, bag-o ang una
-export function buildTimeline({ repairs = [], transactions = [], maintenance = [] }) {
+export function buildTimeline({ repairs = [], transactions = [], maintenance = [], components = [], deviceId }) {
   const rows = [
     ...repairs.map((r) => ({
       key: `r-${r._id}`,
       date: r.dateReceived,
-      kind: "Repair",
+      kind: r.isNote ? "Entry" : "Repair",
       ref: r.ticketNo,
-      detail: [r.problem, r.solution && `Solution: ${r.solution}`, r.technician && `Technician: ${r.technician}`]
+      detail: [
+        r.problem,
+        r.diagnosis && `Diagnosis: ${r.diagnosis}`,
+        r.solution && `Solution: ${r.solution}`,
+        r.recommendation && `Recommendation: ${r.recommendation}`,
+        (r.repairedBy || r.technician) && `Repaired by: ${r.repairedBy || r.technician}`,
+      ]
         .filter(Boolean)
         .join(" | "),
-      status: r.status,
+      status: r.isNote ? null : r.status,
     })),
     ...transactions.map((t) => ({
       key: `t-${t._id || t.transactionNo}`,
@@ -50,6 +96,14 @@ export function buildTimeline({ repairs = [], transactions = [], maintenance = [
       detail: "",
       status: null,
     })),
+    ...components.map((l) => ({
+      key: `c-${l._id}`,
+      date: l.date,
+      kind: "Component",
+      ref: l.ticketNo || l.component?.addOnId || "",
+      detail: describeComponentLog(l, deviceId),
+      status: null,
+    })),
   ];
   return rows.sort((a, b) => new Date(b.date) - new Date(a.date));
 }
@@ -66,8 +120,45 @@ export function openPrintWindow(html) {
   setTimeout(() => w.print(), 400);
 }
 
-export function printHistory({ asset: a, repairs, transactions, maintenance }) {
-  const timeline = buildTimeline({ repairs, transactions, maintenance });
+// Diretso nga print sa usa ka HTML (walay bag-ong tab, walay Excel). Mogawas ang print dialog sa browser,
+// diin pwede pud ang "Save as PDF". Ang iframe naa sa gawas sa screen apan adunay tinuod nga sukod.
+export function printHtml(html) {
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  Object.assign(frame.style, {
+    position: "fixed",
+    left: "-10000px",
+    top: "0",
+    width: "820px",
+    height: "1100px",
+    border: "0",
+  });
+
+  let removed = false;
+  const cleanup = () => {
+    if (removed) return;
+    removed = true;
+    frame.remove();
+  };
+
+  frame.onload = () => {
+    const w = frame.contentWindow;
+    if (!w) return cleanup();
+    w.addEventListener("afterprint", () => setTimeout(cleanup, 500));
+    setTimeout(() => {
+      w.focus();
+      w.print();
+    }, 300);
+  };
+
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
+  setTimeout(cleanup, 5 * 60 * 1000); // safety: tangtangon gihapon kung wala ma-fire ang afterprint
+}
+
+// Yano nga print gikan sa data sa browser (gigamit kung wala ang server preview)
+export function printHistory({ asset: a, repairs, transactions, maintenance, components }) {
+  const timeline = buildTimeline({ repairs, transactions, maintenance, components, deviceId: a._id });
   const d = (x) => (x ? fmtDate(x) : "");
   const c = (label, value) => `<td><small>${esc(label)}</small><b>${esc(value || "N/A")}</b></td>`;
 
@@ -102,6 +193,7 @@ export function printHistory({ asset: a, repairs, transactions, maintenance }) {
   h1 { margin: 0; font-size: 16px; letter-spacing: 2px; color: #0a2e1f; }
   .co { margin: 2px 0 12px; color: #555; }
   table { width: 100%; border-collapse: collapse; margin-bottom: 14px; }
+  tr { break-inside: avoid; }
   td, th { border: 1px solid #8aa596; padding: 6px 8px; vertical-align: top; text-align: left; }
   th { background: #d8eddf; color: #0a2e1f; text-align: center; letter-spacing: 1px; font-size: 11px; text-transform: uppercase; }
   td small { display: block; color: #555; font-size: 10px; text-transform: uppercase; margin-bottom: 2px; }
@@ -127,5 +219,5 @@ export function printHistory({ asset: a, repairs, transactions, maintenance }) {
   <p class="foot">Printed on ${esc(fmtDate(new Date()))}</p>
 </body></html>`;
 
-  openPrintWindow(html);
+  printHtml(html);
 }

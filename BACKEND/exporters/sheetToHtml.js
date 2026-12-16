@@ -48,7 +48,12 @@ function valueHtml(cell) {
   return nl(esc(v));
 }
 
-export function sheetToHtml(wb, ws, { title = "Preview" } = {}) {
+// A4 portrait, 8mm margin = 194mm = ~733px nga lapad nga mahimong gamiton sa print
+const PRINT_WIDTH_PX = 725;
+// Gitas-on nga magamit sa usa ka page (A4 minus margins ug ang footer)
+const PRINT_HEIGHT_PX = 1000;
+
+export function sheetToHtml(wb, ws, { title = "Preview", footer = "" } = {}) {
   const area = parseRange(ws.pageSetup && ws.pageSetup.printArea);
   const lastRow = Math.max(ws.rowCount, area ? area.r2 : 0);
   const lastCol = area ? area.c2 : ws.columnCount;
@@ -95,12 +100,17 @@ export function sheetToHtml(wb, ws, { title = "Preview" } = {}) {
     return { top: own.top, left: own.left, right: tr.right || br.right || own.right, bottom: bl.bottom || br.bottom || own.bottom };
   };
 
+  const hasEdge = (b) => !!b && ["top", "left", "right", "bottom"].some((k) => b[k] && b[k].style);
+
   let rowsHtml = "";
+  let totalHeight = 0;
+  const spilled = new Set(); // mga walay sulod nga cells nga gigamit sa text nga molapas (parehas sa Excel)
   for (let r = 1; r <= lastRow; r++) {
     let tds = "";
+    totalHeight += heights[r];
     for (let c = 1; c <= lastCol; c++) {
       const key = `${r},${c}`;
-      if (covered.has(key)) continue;
+      if (covered.has(key) || spilled.has(key)) continue;
 
       const cell = ws.getCell(r, c);
       const m = masters.get(key);
@@ -126,8 +136,20 @@ export function sheetToHtml(wb, ws, { title = "Preview" } = {}) {
         edge(s.bottom) ? `border-bottom:${edge(s.bottom)}` : "",
       ].filter(Boolean).join(";");
 
-      const cs = m ? Math.min(m.c2, lastCol) - m.c1 + 1 : 1;
+      let cs = m ? Math.min(m.c2, lastCol) - m.c1 + 1 : 1;
       const rs = m ? Math.min(m.r2, lastRow) - m.r1 + 1 : 1;
+
+      // Ang text nga dili naka-wrap molapas sa walay sulod nga cells sa tuo (ingon sa Excel), dili maputol
+      if (!m && !a.wrapText && valueHtml(cell) !== "" && !(s.right && s.right.style) && (!a.horizontal || a.horizontal === "left" || a.horizontal === "general")) {
+        for (let k = c + 1; k <= lastCol; k++) {
+          const kk = `${r},${k}`;
+          if (covered.has(kk) || masters.has(kk)) break;
+          const nb = ws.getCell(r, k);
+          if (valueHtml(nb) !== "" || hasEdge(nb.border)) break;
+          spilled.add(kk);
+          cs++;
+        }
+      }
       tds += `<td${cs > 1 ? ` colspan="${cs}"` : ""}${rs > 1 ? ` rowspan="${rs}"` : ""} style="${css}">${valueHtml(cell)}</td>`;
     }
     rowsHtml += `<tr style="height:${heights[r]}px">${tds}</tr>`;
@@ -163,22 +185,37 @@ export function sheetToHtml(wb, ws, { title = "Preview" } = {}) {
 
   const cols = Array.from({ length: lastCol }, (_, i) => `<col style="width:${widths[i + 1]}px">`).join("");
 
+  // Ang print scale gikuwenta diri (dili na magsalig sa JavaScript): mosakto sa lapad sa A4, ug kung
+  // gamay ra ang sobra sa gitas-on, gi-shrink gamay aron magkasakto sa usa ka page (ayaw pagbilin og blangko nga page).
+  let zoom = Math.min(1, PRINT_WIDTH_PX / W);
+  if (totalHeight * zoom > PRINT_HEIGHT_PX && totalHeight * zoom <= PRINT_HEIGHT_PX * 1.2) {
+    zoom = PRINT_HEIGHT_PX / totalHeight;
+  }
+  const printZoom = zoom.toFixed(4);
+  const footHtml = footer ? `<div class="foot">${nl(esc(footer))}</div>` : "";
+
   return `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title>
 <style>
   html,body{margin:0;background:#e9eeea}
   .page{position:relative;margin:12px auto;background:#fff;box-shadow:0 1px 6px rgba(0,0,0,.25);width:${W}px}
   table{border-collapse:collapse;table-layout:fixed;width:${W}px}
   td{padding:0 3px;overflow:hidden;box-sizing:border-box;line-height:1.2}
-  @page{size:A4 portrait;margin:8mm}
-  @media print{html,body{background:#fff}.page{margin:0;box-shadow:none}}
+  tr{break-inside:avoid;page-break-inside:avoid}
+  .foot{font:8pt Arial,sans-serif;color:#222;line-height:1.25;padding:4px 8px 10px}
+  @page{size:A4 portrait;margin:8mm 8mm 12mm}
+  @media print{
+    html,body{background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .page{margin:0;box-shadow:none;zoom:${printZoom}}
+    .foot{position:fixed;left:0;bottom:0;padding:0}
+  }
 </style></head><body>
 <div class="page" id="page"><table><colgroup>${cols}</colgroup><tbody>${rowsHtml}</tbody></table>${imagesHtml}</div>
+${footHtml}
 <script>
   var W=${W}, page=document.getElementById('page');
-  function fit(){ page.style.zoom=Math.min(1,(window.innerWidth-24)/W); page.style.margin='12px auto'; }
-  function printFit(){ page.style.zoom=Math.min(1,730/W); page.style.margin='0'; }
+  function fit(){ page.style.zoom=Math.max(0.3,Math.min(1,(window.innerWidth-24)/W)); }
   window.addEventListener('resize',fit);
-  window.addEventListener('beforeprint',printFit);
+  window.addEventListener('beforeprint',function(){ page.style.zoom=''; });
   window.addEventListener('afterprint',fit);
   fit();
 </script></body></html>`;

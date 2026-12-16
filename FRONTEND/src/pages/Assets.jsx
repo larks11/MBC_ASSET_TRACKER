@@ -102,10 +102,14 @@ const PART_SECTIONS = ["RAM", "Storage", "Video Card", "Motherboard", "Power Sup
 const typeFor = (section, deviceType) =>
   section === "Storage" ? (deviceType === "Laptop" ? "Internal Storage - LC" : "Internal Storage - DC") : section;
 const sizesFor = (section) => (section === "RAM" ? RAM_SIZES : section === "Storage" ? STORAGE_SIZES : null);
-const NEW_PART = () => ({ capacity: "", brand: "", model: "", serialNo: "", description: "", amount: "" });
+const MAX_QTY = 50;
+const NEW_PART = () => ({ capacity: "", quantity: "1", brand: "", model: "", serialNo: "", description: "", amount: "" });
 const emptyParts = () => Object.fromEntries(PART_SECTIONS.map((s) => [s, [NEW_PART()]]));
-const isBlankRow = (r) => Object.values(r).every((v) => v === "");
-const countFilled = (parts) => PART_SECTIONS.reduce((n, s) => n + parts[s].filter((r) => !isBlankRow(r)).length, 0);
+// Ang quantity nga "1" default ra, busa dili kini maisip nga naay sulod ang row
+const isBlankRow = (r) => Object.entries(r).every(([k, v]) => v === "" || (k === "quantity" && v === "1"));
+const qtyOf = (r) => Math.max(1, Math.floor(Number(r.quantity) || 1));
+const unitsIn = (rows) => rows.filter((r) => !isBlankRow(r)).reduce((n, r) => n + qtyOf(r), 0);
+const countFilled = (parts) => PART_SECTIONS.reduce((n, s) => n + unitsIn(parts[s]), 0);
 const partsFromFailed = (failed) => {
   const p = Object.fromEntries(PART_SECTIONS.map((s) => [s, []]));
   failed.forEach((f) => p[f.section].push(f.row));
@@ -118,10 +122,14 @@ function partsProblems(parts) {
     for (const [i, r] of parts[s].entries()) {
       if (isBlankRow(r)) continue;
       const miss = [];
+      const q = Number(r.quantity);
+      const qtyOk = Number.isInteger(q) && q >= 1 && q <= MAX_QTY;
       if (sizesFor(s) && !r.capacity) miss.push("capacity");
+      if (!qtyOk) miss.push(`quantity (1-${MAX_QTY})`);
       if (!r.brand.trim()) miss.push("brand");
       if (!r.model.trim()) miss.push("model");
-      if (!r.serialNo.trim()) miss.push("S/N");
+      // Kung daghan ang quantity, dili kinahanglan ang S/N (kasagaran lahi-lahi ang matag piraso, i-edit sa ulahi)
+      if (qtyOk && q <= 1 && !r.serialNo.trim()) miss.push("S/N");
       if (r.amount === "") miss.push("item amount");
       if (miss.length) return `${s} #${i + 1}: ${miss.join(", ")} required.`;
     }
@@ -142,17 +150,24 @@ async function savePartRows(target, parts, common) {
   for (const section of PART_SECTIONS) {
     for (const row of parts[section]) {
       if (isBlankRow(row)) continue;
-      try {
-        await componentApi.create({
-          ...common,
-          ...clean(row),
-          amount: Number(row.amount),
-          assetType: typeFor(section, target.deviceType),
-          ...(target.id ? { parentAsset: target.id } : { company: target.company }),
-        });
-        ok += 1;
-      } catch (e) {
-        failed.push({ section, row, msg: `${section}: ${e.message}` });
+      const { quantity: _q, ...fields } = row;
+      const qty = qtyOf(row);
+      // Matag piraso kay bulag nga record (naay kaugalingong ID), aron ma-track ang install/transfer/damage sa matag usa
+      for (let i = 0; i < qty; i++) {
+        try {
+          await componentApi.create({
+            ...common,
+            ...clean(fields),
+            amount: Number(row.amount),
+            assetType: typeFor(section, target.deviceType),
+            ...(target.id ? { parentAsset: target.id } : { company: target.company }),
+          });
+          ok += 1;
+        } catch (e) {
+          // ibalik ang nahabilin nga quantity sa form aron ma-save usab
+          failed.push({ section, row: { ...row, quantity: String(qty - i) }, left: qty - i, msg: `${section}: ${e.message}` });
+          break;
+        }
       }
     }
   }
@@ -170,7 +185,7 @@ function PartsEditor({ parts, setParts }) {
   };
   const add = () => setParts((p) => ({ ...p, [tab]: [...p[tab], NEW_PART()] }));
   const del = (i) => setParts((p) => ({ ...p, [tab]: p[tab].length > 1 ? p[tab].filter((_, x) => x !== i) : [NEW_PART()] }));
-  const filled = (s) => parts[s].filter((r) => !isBlankRow(r)).length;
+  const filled = (s) => unitsIn(parts[s]);
 
   return (
     <div>
@@ -196,12 +211,19 @@ function PartsEditor({ parts, setParts }) {
                   {sizes.map((s) => <option key={s}>{s}</option>)}
                 </Field>
               )}
+              <Field label="Quantity" required type="number" min="1" max={MAX_QTY} step="1" value={r.quantity} onChange={setRow(i, "quantity")} />
               <Field label="Brand" required value={r.brand} onChange={setRow(i, "brand")} />
               <Field label="Model" required value={r.model} onChange={setRow(i, "model")} />
-              <Field label="S/N" required value={r.serialNo} onChange={setRow(i, "serialNo")} />
-              <Field label="Item amount" required type="number" min="0" step="0.01" value={r.amount} onChange={setRow(i, "amount")} />
+              <Field label="S/N" required={qtyOf(r) <= 1} value={r.serialNo} onChange={setRow(i, "serialNo")} />
+              <Field label={qtyOf(r) > 1 ? "Item amount (each)" : "Item amount"} required type="number" min="0" step="0.01" value={r.amount} onChange={setRow(i, "amount")} />
               <Field label="Description" value={r.description} onChange={setRow(i, "description")} />
             </div>
+            {qtyOf(r) > 1 && (
+              <p className="mt-2 text-[11px] text-slate-500">
+                Mo-himo og {qtyOf(r)} ka bulag nga {tab} records nga parehas ang details. Ang item amount kay matag usa.{" "}
+                {r.serialNo.trim() ? "Parehas ang S/N sa tanan." : "Walay S/N: pwede i-edit sa matag usa sa Add-ons tab."}
+              </p>
+            )}
             {rows.length > 1 && (
               <button type="button" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline" onClick={() => del(i)}>
                 <X size={13} /> Remove this {tab} row
@@ -247,7 +269,7 @@ function AddOnModal({ parent, onClose, onSaved }) {
       return onSaved(parent ? `${ok} component(s) installed on ${parent.assetId}.` : `${ok} component(s) added to the available inventory.`);
     }
     setParts(partsFromFailed(failed));
-    setError(`${ok} saved. ${failed.length} failed: ${failed[0].msg}`);
+    setError(`${ok} saved. ${failed.reduce((n, f) => n + f.left, 0)} failed: ${failed[0].msg}`);
     setSaving(false);
   };
 
@@ -565,7 +587,7 @@ export default function Assets() {
           );
           setNotice(
             failed.length
-              ? { tone: "error", text: `${created.assetId} was saved with ${ok} component(s), but ${failed.length} failed (${failed[0].msg}). Add them with the puzzle button.` }
+              ? { tone: "error", text: `${created.assetId} was saved with ${ok} component(s), but ${failed.reduce((n, f) => n + f.left, 0)} failed (${failed[0].msg}). Add them with the puzzle button.` }
               : { tone: "success", text: `${created.assetId} added with ${ok} component(s).` }
           );
         } else {
@@ -789,7 +811,7 @@ export default function Assets() {
           <div className="mb-4">
             <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Components (add-ons)</h3>
             <p className="mb-2 text-[11px] text-slate-500">
-              Pilia ang RAM size ug i-click ang “Add another” kung duha o daghan ang RAM o storage. Ang empty nga rows dili ma-save.
+              Pilia ang RAM size ug ibutang ang Quantity (pananglitan 4GB × 4). I-click ang “Add another” kung lahi ang size o brand. Ang empty nga rows dili ma-save.
             </p>
             <PartsEditor parts={parts} setParts={setParts} />
           </div>

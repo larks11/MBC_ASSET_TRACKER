@@ -1,5 +1,5 @@
 import { Navigate, Route, Routes } from "react-router-dom";
-import { AuthProvider } from "./context/AuthContext.jsx";
+import { AuthProvider, useAuth } from "./context/AuthContext.jsx";
 import ProtectedRoute from "./components/ProtectedRoute.jsx";
 import AdminRoute from "./components/AdminRoute.jsx";
 import MainLayout from "./layouts/MainLayout.jsx";
@@ -19,6 +19,12 @@ import ReportView from "./pages/reports/ReportView.jsx";
 import Maintenance from "./pages/Maintenance.jsx";
 import SyncCenter from "./pages/SyncCenter.jsx";
 
+// Super Admin lang ang makasulod sa Sync & Backup
+function SuperAdminOnly({ children }) {
+  const { user } = useAuth();
+  return user?.role === "admin" && user?.isSuperAdmin ? children : <Navigate to="/" replace />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -36,7 +42,7 @@ export default function App() {
             {/* ADMIN ONLY */}
             <Route element={<AdminRoute />}>
               <Route path="admin" element={<AdminDashboard />} />
-              <Route path="sync" element={<SyncCenter />} />
+              <Route path="sync" element={<SuperAdminOnly><SyncCenter /></SuperAdminOnly>} />
             </Route>
 
             <Route path="assets" element={<Assets />} />

@@ -22,6 +22,8 @@ const userSchema = new mongoose.Schema(
     },
     password: { type: String, required: [true, "Password is required"], minlength: 8, select: false },
     role: { type: String, enum: ["admin", "user"], default: "user" },
+    // Super Admin = admin nga naay dugang powers (Sync & Backup). role gihapon "admin" aron dili maguba ang existing checks.
+    isSuperAdmin: { type: Boolean, default: false },
     status: { type: String, enum: ["pending", "approved", "rejected"], default: "pending", index: true },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     reviewedAt: { type: Date },

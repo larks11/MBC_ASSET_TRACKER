@@ -36,3 +36,9 @@ export const protect = asyncHandler(async (req, res, next) => {
 
 export const adminOnly = (req, res, next) =>
   req.user?.role === "admin" ? next() : next(httpError(403, "Admin access required."));
+
+// Super Admin lang (Sync & Backup ug uban pang sensitive nga tools)
+export const superAdminOnly = (req, res, next) =>
+  req.user?.role === "admin" && req.user?.isSuperAdmin === true
+    ? next()
+    : next(httpError(403, "Super Admin access required."));
